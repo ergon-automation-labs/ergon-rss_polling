@@ -6,6 +6,8 @@ defmodule BotArmyRssPolling.FeedFetcher do
   Supports both RSS 2.0 and Atom feed formats.
   """
 
+  @behaviour BotArmyRssPolling.FeedFetcherBehaviour
+
   import SweetXml
   require Logger
 
@@ -27,6 +29,7 @@ defmodule BotArmyRssPolling.FeedFetcher do
 
   Returns {:error, reason} on HTTP or parsing errors.
   """
+  @impl true
   def fetch(url) do
     with {:ok, {{_http, 200, _status}, _headers, body}} <-
            :httpc.request(

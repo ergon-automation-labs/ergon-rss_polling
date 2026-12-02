@@ -1,6 +1,7 @@
 import Config
 
 config :bot_army_rss_polling, :deployment_status, "experimental"
+config :bot_army_rss_polling, ecto_repos: [BotArmyRssPolling.Repo]
 
 config :logger,
   level: :info,
@@ -9,6 +10,7 @@ config :logger,
 config :logger, :console,
   format: "[$time] [$level] $message\n",
   metadata: [:correlation_id]
+
 config :logger,
   level: :info,
   backends: [:console]
@@ -26,4 +28,3 @@ env_config = "#{config_env()}.exs"
 if File.exists?(Path.join(__DIR__, env_config)) do
   import_config env_config
 end
-

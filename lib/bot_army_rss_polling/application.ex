@@ -6,6 +6,7 @@ defmodule BotArmyRssPolling.Application do
   - RSS feed poller (GenServer)
   - Feed deduplication filter (ETS)
   - NATS publisher
+  - Repo and the rss.feed.* consumer (the feeds table)
   """
 
   use Application
@@ -15,12 +16,28 @@ defmodule BotArmyRssPolling.Application do
   @impl true
   def start(_type, _args) do
     children = []
+    |> maybe_add_feed_consumer()
     |> maybe_add_dedup_filter()
     |> maybe_add_poller()
+    |> maybe_add_feed_store()
     |> maybe_add_date_night_writer()
+    # Each step prepends, so the last one added starts first: Repo, then the feed store, then the poller.
+    |> maybe_add_repo()
 
     opts = [strategy: :one_for_one, name: BotArmyRssPolling.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  defp maybe_add_repo(children) do
+    if @env == :test, do: children, else: [BotArmyRssPolling.Repo | children]
+  end
+
+  defp maybe_add_feed_store(children) do
+    if @env == :test, do: children, else: [{BotArmyRssPolling.FeedStore, []} | children]
+  end
+
+  defp maybe_add_feed_consumer(children) do
+    if @env == :test, do: children, else: [{BotArmyRssPolling.NATS.Consumer, []} | children]
   end
 
   defp maybe_add_dedup_filter(children) do

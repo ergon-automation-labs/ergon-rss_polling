@@ -4,7 +4,7 @@ defmodule BotArmyRssPolling.MixProject do
   def project do
     [
       app: :bot_army_rss_polling,
-      version: "0.3.9",
+      version: "0.4.0",
       elixir: "~> 1.14",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
@@ -31,6 +31,8 @@ defmodule BotArmyRssPolling.MixProject do
       {:logger_json, "~> 5.1"},
       {:elixir_uuid, "~> 1.2"},
       {:sweet_xml, "~> 0.7"},
+      {:ecto_sql, "~> 3.10"},
+      {:postgrex, "~> 0.17"},
 
       # Development/Test
       {:ex_doc, "~> 0.30", only: :dev},
