@@ -39,6 +39,14 @@ defmodule BotArmyRssPolling.PollerTest do
   describe "mark_scored_seen/1" do
     alias BotArmyRssPolling.DedupFilter
 
+    test "a forgotten guid is new again" do
+      start_supervised!(DedupFilter)
+      DedupFilter.mark_seen("g1")
+      assert DedupFilter.seen?("g1")
+      DedupFilter.forget("g1")
+      refute DedupFilter.seen?("g1")
+    end
+
     test "only an item that scored is marked seen; a failed one is retried next poll" do
       start_supervised!(DedupFilter)
       ok = %{"guid" => "scored-1"}

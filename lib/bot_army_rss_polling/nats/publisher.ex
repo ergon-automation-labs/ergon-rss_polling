@@ -51,9 +51,7 @@ defmodule BotArmyRssPolling.NATS.Publisher do
     # We post this as evidence for the specific topic's theory.
     payload = finding_payload(item, score, tags, theory_id)
 
-    category = finding_category(tags)
-
-    with :ok <- ensure_theory(theory_id, category),
+    with :ok <- ensure_theory(theory_id, List.first(tags)),
          {:ok, _} <- request("bridge.nexus.intelligence.blackboard.evidence.post", payload) do
       Logger.debug(
         "Posted RSS finding (score #{score}) to #{theory_id}: #{item["title"] || "Untitled"}"
@@ -142,35 +140,57 @@ defmodule BotArmyRssPolling.NATS.Publisher do
     }
   end
 
-  @finding_categories ~w(culinary growth gaming local vitality gifts date_night macro ai uncategorized)
+  # The bridge owns the category list. A theory is posted only against a list we just read from
+  # it: the board is append-only, so a theory filed under the wrong category stays there.
+  @doc false
+  def parse_categories(%{"data" => %{"categories" => %{"categories" => rows}}}) when is_list(rows) do
+    case for(%{"category" => slug} <- rows, is_binary(slug), do: slug) do
+      [] -> {:error, :no_categories}
+      slugs -> {:ok, slugs}
+    end
+  end
 
-  defp finding_category([primary | _]) when primary in @finding_categories, do: primary
-  defp finding_category(_tags), do: "uncategorized"
+  def parse_categories(other), do: {:error, {:unexpected_categories_reply, other}}
+
+  @doc false
+  def resolve_category(wanted, known) do
+    if wanted in known, do: wanted, else: "uncategorized"
+  end
+
+  defp known_categories do
+    with {:ok, reply} <- request("bridge.nexus.intelligence.blackboard.categories.list", %{}) do
+      parse_categories(reply)
+    end
+  end
 
   # Evidence can only attach to a theory that exists, so post the theory on first sight.
-  # Later findings for the same theory reuse it.
-  defp ensure_theory(theory_id, category) do
+  # Later findings for the same theory reuse it. If the category list cannot be read, no theory
+  # is posted and the caller gets an error, so the item is tried again on a later poll.
+  defp ensure_theory(theory_id, wanted_category) do
     case request("bridge.nexus.intelligence.blackboard.theory.get", %{"id" => theory_id}) do
       {:ok, _} ->
         :ok
 
       {:error, %{"code" => "not_found"}} ->
-        theory = %{
-          "id" => theory_id,
-          "statement" => "RSS findings for #{theory_id}",
-          "topic" => "RSS findings",
-          "category" => category,
-          "proposed_by" => "bot_army_rss_polling",
-          "metadata" => %{"source" => "bot_army_rss_polling"}
-        }
-
-        case request("bridge.nexus.intelligence.blackboard.theory.post", theory) do
-          {:ok, _} -> :ok
-          {:error, reason} -> {:error, reason}
-        end
+        post_theory(theory_id, wanted_category)
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  defp post_theory(theory_id, wanted_category) do
+    with {:ok, known} <- known_categories(),
+         {:ok, _} <-
+           request("bridge.nexus.intelligence.blackboard.theory.post", %{
+             "id" => theory_id,
+             "statement" => "RSS findings for #{theory_id}",
+             "topic" => "RSS findings",
+             "category" => resolve_category(wanted_category, known),
+             "proposed_by" => "bot_army_rss_polling",
+             "metadata" => %{"source" => "bot_army_rss_polling"}
+           }) do
+      :ok
     end
   end
 

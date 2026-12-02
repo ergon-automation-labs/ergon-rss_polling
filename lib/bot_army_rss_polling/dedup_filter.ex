@@ -39,4 +39,11 @@ defmodule BotArmyRssPolling.DedupFilter do
   def mark_seen(guid) do
     :ets.insert(@table_name, {guid, true})
   end
+
+  @doc """
+  Forget a GUID, so the next poll treats the item as new again.
+  """
+  def forget(guid) do
+    :ets.delete(@table_name, guid)
+  end
 end

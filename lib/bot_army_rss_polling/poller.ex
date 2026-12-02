@@ -151,7 +151,10 @@ defmodule BotArmyRssPolling.Poller do
           # One batch per feed: every item is submitted, then the batch is polled together.
           results = Sieve.triage_many(batch)
           mark_scored_seen(results)
-          Enum.each(results, fn {item, result} -> handle_score(item, result, tags) end)
+          Enum.each(results, fn {item, result} ->
+            item |> handle_score(result, tags) |> forget_if_unposted(item)
+          end)
+
           date_ideas(results, tags)
           length(batch)
         end
@@ -203,6 +206,10 @@ defmodule BotArmyRssPolling.Poller do
   defp publish_date_ideas({:error, reason}, judged, _tags) do
     Logger.warning("DATE_IDEAS judged=0 of #{judged}: #{inspect(reason)}")
   end
+
+  # A finding that could not be posted to the board is forgotten, so a later poll tries it again.
+  defp forget_if_unposted({:error, _reason}, item), do: DedupFilter.forget(item["guid"])
+  defp forget_if_unposted(_posted, _item), do: :ok
 
   defp handle_score(item, {:ok, score}, tags) when score >= 5 do
     log_score(item, score, true, tags)

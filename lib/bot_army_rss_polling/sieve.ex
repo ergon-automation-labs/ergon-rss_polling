@@ -76,6 +76,7 @@ defmodule BotArmyRssPolling.Sieve do
     - Life elevation and growth signals (mental models, lifestyle design, philosophy, high-leverage habits, or aesthetic improvements).
     - Vitality and motivation signals (science-based health protocols, workout motivation, a-ha moments for physical performance, or high-energy mindset shifts).
     - High-impact productivity and AI workflows (automation tips, "unlocks" for personal efficiency, and AI-driven leverage).
+    - Software engineering craft and industry shifts (architecture and operability lessons, how AI agents change how software is built, reviewed and verified, testing and verification practice, engineering-org practice, language and runtime deep dives such as Elixir/BEAM). Prefer essays with a concrete mechanism or measurement over announcements and hype.
     - Specific high-impact market volatility or corporate events.
 
     Ignore: General noise, fluff, routine updates, or low-impact news.
