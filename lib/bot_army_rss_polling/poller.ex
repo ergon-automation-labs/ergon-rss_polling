@@ -114,8 +114,11 @@ defmodule BotArmyRssPolling.Poller do
       feeds = FeedConfig.feeds()
       Logger.info("Polling #{length(feeds)} RSS feeds")
 
-      Enum.reduce(feeds, @max_scored_per_poll, fn feed, budget ->
-        budget - poll_feed(feed, budget)
+      feeds
+      |> Enum.map(&fetch_feed/1)
+      |> order_by_fewest_new()
+      |> Enum.reduce(@max_scored_per_poll, fn fetched, budget ->
+        budget - score_feed(fetched, budget)
       end)
 
       :ok
@@ -126,49 +129,72 @@ defmodule BotArmyRssPolling.Poller do
     end
   end
 
-  # Returns how many items this feed spent from the poll's scoring budget.
-  defp poll_feed(%{"url" => url, "company_name" => company_name, "tags" => tags} = _feed, budget) do
+  # Smallest feeds first, so a feed with three new items is never starved by one with twenty-five.
+  # The sort is stable: feeds with the same count keep their table order.
+  @doc false
+  def order_by_fewest_new(fetched) do
+    Enum.sort_by(fetched, fn
+      {:ok, _feed, new_items} -> length(new_items)
+      _ -> 0
+    end)
+  end
+
+  # Fetches one feed and drops what was already seen. Scoring comes later, in order.
+  defp fetch_feed(%{"url" => url} = feed) do
     case FeedFetcher.fetch(url) do
       {:ok, items} ->
         Logger.info("Fetched #{length(items)} items from #{url}")
-
         new_items = Enum.reject(items, fn item -> DedupFilter.seen?(item["guid"]) end)
         Logger.info("#{length(new_items)} new items after dedup filter")
-
-        if is_job_listing?(tags) do
-          Enum.each(new_items, fn item -> DedupFilter.mark_seen(item["guid"]) end)
-          Enum.each(new_items, fn item -> Publisher.publish_listing(item, company_name, tags) end)
-          0
-        else
-          batch = take_budget(new_items, budget)
-
-          if length(batch) < length(new_items) do
-            Logger.info(
-              "Scoring #{length(batch)} of #{length(new_items)} new items from #{url}; the rest wait for a later poll"
-            )
-          end
-
-          # One batch per feed: every item is submitted, then the batch is polled together.
-          results = Sieve.triage_many(batch)
-          mark_scored_seen(results)
-          Enum.each(results, fn {item, result} ->
-            item |> handle_score(result, tags) |> forget_if_unposted(item)
-          end)
-
-          date_ideas(results, tags)
-          length(batch)
-        end
+        {:ok, feed, new_items}
 
       {:error, reason} ->
         Logger.warning("RSS poll failed for #{url}: #{inspect(reason)}")
-        0
+        {:failed, feed}
     end
   end
 
-  defp poll_feed(feed, _budget) do
+  defp fetch_feed(feed), do: {:invalid, feed}
+
+  # Returns how many items this feed spent from the poll's scoring budget.
+  defp score_feed({:ok, %{"url" => url, "company_name" => company_name, "tags" => tags}, new_items}, budget) do
+    if is_job_listing?(tags) do
+      Enum.each(new_items, fn item -> DedupFilter.mark_seen(item["guid"]) end)
+      Enum.each(new_items, fn item -> Publisher.publish_listing(item, company_name, tags) end)
+      0
+    else
+      batch = take_budget(new_items, budget)
+
+      if length(batch) < length(new_items) do
+        Logger.info(
+          "Scoring #{length(batch)} of #{length(new_items)} new items from #{url}; the rest wait for a later poll"
+        )
+      end
+
+      # One batch per feed: every item is submitted, then the batch is polled together.
+      results = Sieve.triage_many(batch)
+      mark_scored_seen(results)
+
+      Enum.each(results, fn {item, result} ->
+        item |> handle_score(result, tags) |> forget_if_unposted(item)
+      end)
+
+      date_ideas(results, tags)
+      length(batch)
+    end
+  end
+
+  defp score_feed({:ok, feed, _new_items}, _budget) do
     Logger.warning("Invalid feed configuration: #{inspect(feed)}")
     0
   end
+
+  defp score_feed({:invalid, feed}, _budget) do
+    Logger.warning("Invalid feed configuration: #{inspect(feed)}")
+    0
+  end
+
+  defp score_feed({:failed, _feed}, _budget), do: 0
 
   # The items to score now: at most @max_new_per_feed, and never more than what is left of the
   # poll's budget. Feeds list newest first, so the head is the freshest.

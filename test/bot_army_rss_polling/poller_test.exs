@@ -36,6 +36,22 @@ defmodule BotArmyRssPolling.PollerTest do
     end
   end
 
+  describe "order_by_fewest_new/1" do
+    test "feeds with the fewest new items come first, ties keep their order" do
+      big = {:ok, %{"url" => "big"}, Enum.to_list(1..25)}
+      small = {:ok, %{"url" => "small"}, [1, 2, 3]}
+      tie_a = {:ok, %{"url" => "tie_a"}, [1]}
+      tie_b = {:ok, %{"url" => "tie_b"}, [1]}
+
+      assert Poller.order_by_fewest_new([big, tie_a, small, tie_b]) == [tie_a, tie_b, small, big]
+    end
+
+    test "a failed or invalid feed sorts first and costs nothing" do
+      ok = {:ok, %{"url" => "a"}, [1, 2]}
+      assert [{:failed, _}, ^ok] = Poller.order_by_fewest_new([ok, {:failed, %{"url" => "x"}}])
+    end
+  end
+
   describe "mark_scored_seen/1" do
     alias BotArmyRssPolling.DedupFilter
 
