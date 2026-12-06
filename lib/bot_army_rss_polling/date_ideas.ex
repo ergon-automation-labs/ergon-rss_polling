@@ -215,13 +215,7 @@ defmodule BotArmyRssPolling.DateIdeas do
     end)
   end
 
-  defp plain(text) do
-    text
-    |> String.replace(~r/<[^>]*>/, " ")
-    |> String.replace(~r/&[a-z#0-9]+;/i, " ")
-    |> String.replace(~r/\s+/, " ")
-    |> String.trim()
-  end
+  defp plain(text), do: BotArmyRssPolling.Article.plain(text)
 
   defp request(payload),
     do:

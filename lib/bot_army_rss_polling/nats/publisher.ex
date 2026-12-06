@@ -8,6 +8,8 @@ defmodule BotArmyRssPolling.NATS.Publisher do
 
   require Logger
 
+  alias BotArmyRssPolling.Article
+
   @doc """
   Publish a single RSS feed item to job.listings.ingest.
   """
@@ -117,6 +119,7 @@ defmodule BotArmyRssPolling.NATS.Publisher do
         "tags" => tags
       }
     }
+    |> with_article(item)
   end
 
   @doc false
@@ -138,7 +141,19 @@ defmodule BotArmyRssPolling.NATS.Publisher do
         "when" => decision["when"]
       }
     }
+    |> with_article(item)
   end
+
+  # A stable id makes a re-post overwrite its own row; the description gives the reader
+  # (and the clustering that groups articles into ideas) more than the headline.
+  defp with_article(payload, item) do
+    payload
+    |> put_present("id", Article.id(item))
+    |> update_in(["metadata"], &put_present(&1, "description", Article.description(item)))
+  end
+
+  defp put_present(map, _key, nil), do: map
+  defp put_present(map, key, value), do: Map.put(map, key, value)
 
   # The bridge owns the category list. A theory is posted only against a list we just read from
   # it: the board is append-only, so a theory filed under the wrong category stays there.
