@@ -95,8 +95,12 @@ defmodule BotArmyRssPolling.NATS.Publisher do
     url = String.trim(url)
 
     case URI.parse(url) do
-      %URI{scheme: scheme, host: host} when scheme in ["http", "https"] and is_binary(host) and host != "" -> url
-      _ -> nil
+      %URI{scheme: scheme, host: host}
+      when scheme in ["http", "https"] and is_binary(host) and host != "" ->
+        url
+
+      _ ->
+        nil
     end
   end
 
@@ -158,7 +162,8 @@ defmodule BotArmyRssPolling.NATS.Publisher do
   # The bridge owns the category list. A theory is posted only against a list we just read from
   # it: the board is append-only, so a theory filed under the wrong category stays there.
   @doc false
-  def parse_categories(%{"data" => %{"categories" => %{"categories" => rows}}}) when is_list(rows) do
+  def parse_categories(%{"data" => %{"categories" => %{"categories" => rows}}})
+      when is_list(rows) do
     case for(%{"category" => slug} <- rows, is_binary(slug), do: slug) do
       [] -> {:error, :no_categories}
       slugs -> {:ok, slugs}
@@ -194,13 +199,61 @@ defmodule BotArmyRssPolling.NATS.Publisher do
     end
   end
 
+  # A stream theory's statement is not decoration. The bridge's Surprise gate and the Analyst's
+  # pass gate both ask one question of it — "does this evidence change what the theory says?" —
+  # so the statement is the only thing the board can reason against. This used to post
+  # "RSS findings for <id>", which asserts nothing, and the gates answered honestly and
+  # uselessly: measured 2026-12-10, `rss_ai_stream` carried 1491 evidence rows, had been judged
+  # 47 times by Surprise, woke the Analyst 0 times (p(changes) 0.12–0.56), and the 06:02 pass
+  # skipped it at p=0.42 — "the evidence tail adds nothing the theory does not already say".
+  # It said nothing. The three streams that ever woke the Analyst are the three that carry a
+  # seeded name, so a stream gets a name here too: a subject can be changed by its evidence,
+  # a placeholder cannot.
+  @stream_statements %{
+    "ai" => "AI Research & Capability Intelligence",
+    "engineering" => "Engineering & Systems Intelligence",
+    "macro" => "Macro & Market Regime Intelligence",
+    "trading" => "Trading Edge & Market Structure Intelligence",
+    "sre_health" => "SRE & Fleet Health Intelligence",
+    "tech" => "Technology & Platform Intelligence",
+    "culture" => "Culture & Media Intelligence",
+    "culinary" => "High-Alpha Culinary Intelligence",
+    "growth" => "Growth & Life Elevation Intelligence",
+    "gaming" => "Gaming & Night City Intelligence",
+    "local" => "Front Range & Local Exploration",
+    "vitality" => "Vitality & Bio-hacking Intelligence",
+    "gifts" => "Thoughtful Gift Inspiration",
+    "date_night" => "Curated Date Night Signals"
+  }
+
+  @doc """
+  The statement a stream theory is posted with: a named subject, never the id echoed back.
+
+  Unknown tags still get a name, so a new feed category does not arrive as a placeholder.
+  """
+  @spec stream_statement(String.t()) :: String.t()
+  def stream_statement(theory_id) when is_binary(theory_id) do
+    slug =
+      theory_id
+      |> String.replace_prefix("rss_", "")
+      |> String.replace_suffix("_stream", "")
+
+    case Map.fetch(@stream_statements, slug) do
+      {:ok, statement} ->
+        statement
+
+      :error ->
+        slug |> String.replace("_", " ") |> String.capitalize() |> then(&(&1 <> " Intelligence"))
+    end
+  end
+
   defp post_theory(theory_id, wanted_category) do
     with {:ok, known} <- known_categories(),
          {:ok, _} <-
            request("bridge.nexus.intelligence.blackboard.theory.post", %{
              "id" => theory_id,
-             "statement" => "RSS findings for #{theory_id}",
-             "topic" => "RSS findings",
+             "statement" => stream_statement(theory_id),
+             "topic" => "RSS stream",
              "category" => resolve_category(wanted_category, known),
              "proposed_by" => "bot_army_rss_polling",
              "metadata" => %{"source" => "bot_army_rss_polling"}
