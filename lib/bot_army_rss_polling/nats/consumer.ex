@@ -17,10 +17,43 @@ defmodule BotArmyRssPolling.NATS.Consumer do
   @registry_heartbeat_ms 20_000
 
   @subjects [
-    %{subject: "rss.feed.add", type: :request_reply, description: "Add a feed (url, company_name, tags; force skips the fetch check)"},
+    %{
+      subject: "rss.feed.add",
+      type: :request_reply,
+      description: "Add a feed (url, company_name, tags; force skips the fetch check)"
+    },
     %{subject: "rss.feed.list", type: :request_reply, description: "List the configured feeds"},
     %{subject: "rss.feed.remove", type: :request_reply, description: "Remove a feed by url"},
-    %{subject: "rss.feed.check", type: :request_reply, description: "Fetch one feed (url) or every configured feed and report which fail"}
+    %{
+      subject: "rss.feed.check",
+      type: :request_reply,
+      description: "Fetch one feed (url) or every configured feed and report which fail"
+    },
+    %{
+      subject: "job.listings.ingest",
+      type: :publish,
+      description: "Publish RSS listing for ingest"
+    },
+    %{
+      subject: "bridge.nexus.intelligence.blackboard.evidence.post",
+      type: :publish,
+      description: "Post RSS evidence to blackboard"
+    },
+    %{
+      subject: "bridge.nexus.intelligence.blackboard.theory.get",
+      type: :publish,
+      description: "Check theory existence on blackboard"
+    },
+    %{
+      subject: "bridge.nexus.intelligence.blackboard.categories.list",
+      type: :publish,
+      description: "Fetch blackboard categories"
+    },
+    %{
+      subject: "bridge.nexus.intelligence.blackboard.theory.post",
+      type: :publish,
+      description: "Post new RSS stream theory"
+    }
   ]
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -41,7 +74,11 @@ defmodule BotArmyRssPolling.NATS.Consumer do
 
       {:error, reason} ->
         delay = Connection.calculate_backoff(state.attempt, 1000)
-        Logger.warning("rss.feed.* consumer has no NATS connection (#{inspect(reason)}), retrying in #{delay}ms")
+
+        Logger.warning(
+          "rss.feed.* consumer has no NATS connection (#{inspect(reason)}), retrying in #{delay}ms"
+        )
+
         Process.send_after(self(), :retry_subscribe, delay)
         {:noreply, %{state | attempt: state.attempt + 1}}
     end
@@ -97,7 +134,9 @@ defmodule BotArmyRssPolling.NATS.Consumer do
   end
 
   defp register do
-    deployment_status = Application.get_env(:bot_army_rss_polling, :deployment_status, "experimental")
+    deployment_status =
+      Application.get_env(:bot_army_rss_polling, :deployment_status, "experimental")
+
     BotArmyLibraryRuntime.Registry.register("rss_polling", @subjects, @version, deployment_status)
   rescue
     error -> Logger.warning("registry register failed: #{Exception.message(error)}")
