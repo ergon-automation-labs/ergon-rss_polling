@@ -61,12 +61,27 @@ defmodule BotArmyRssPolling.NATS.Consumer do
   @impl true
   def init(_opts), do: {:ok, %{conn: nil, attempt: 0}, {:continue, :subscribe}}
 
+  # Only the subjects this bot *answers*. `@subjects` also lists the four intelligence
+  # board doors it publishes to, and subscribing those stole them: on 2026-12-16
+  # `bridge.care.sovereign.query` answered
+  # `{:refused, :unknown_subject, "bridge.nexus.intelligence.blackboard.theory.get"}`
+  # whenever this bot's connection happened to be up, because `FeedHandler`'s catch-all
+  # answered before `bot_army_intelligence` did. Intermittent, because it raced a
+  # reconnect — the census saw the victim as "answered after retry". The registry still
+  # advertises every row: the publish rows are real capabilities, they are just not doors.
+  @doc false
+  def answered_subjects, do: Enum.filter(@subjects, &(&1.type == :request_reply))
+
   @impl true
   def handle_continue(:subscribe, state) do
     case GenServer.call(Connection, :get_connection, 5_000) do
       {:ok, conn} ->
         Connection.subscribe_to_status()
-        Enum.each(@subjects, fn %{subject: subject} -> Gnat.sub(conn, self(), subject) end)
+
+        Enum.each(answered_subjects(), fn %{subject: subject} ->
+          Gnat.sub(conn, self(), subject)
+        end)
+
         register()
         Process.send_after(self(), :registry_heartbeat, @registry_heartbeat_ms)
         Logger.info("rss.feed.* consumer subscribed")
