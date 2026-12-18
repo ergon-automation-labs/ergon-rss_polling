@@ -19,6 +19,7 @@ defmodule BotArmyRssPolling.Application do
     |> maybe_add_feed_consumer()
     |> maybe_add_dedup_filter()
     |> maybe_add_poller()
+    |> maybe_add_health_publisher()
     |> maybe_add_feed_store()
     |> maybe_add_date_night_writer()
     # Each step prepends, so the last one added starts first: Repo, then the feed store, then the poller.
@@ -48,6 +49,10 @@ defmodule BotArmyRssPolling.Application do
     if @env == :test,
       do: children,
       else: [{BotArmyRssPolling.Triggers.DateNight.Writer, []} | children]
+  end
+
+  defp maybe_add_health_publisher(children) do
+    if @env == :test, do: children, else: [{BotArmyRssPolling.HealthPublisher, []} | children]
   end
 
   defp maybe_add_poller(children) do

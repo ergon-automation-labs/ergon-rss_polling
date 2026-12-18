@@ -79,6 +79,7 @@ defmodule BotArmyRssPolling.Poller do
   @impl true
   def handle_cast({:poll_done, started, result}, state) do
     error = if result == :ok, do: nil, else: result
+    record_progress(result)
 
     {:noreply,
      %{
@@ -102,6 +103,15 @@ defmodule BotArmyRssPolling.Poller do
        last_error: state.last_error
      }, state}
   end
+
+  # A poll that ran to its end is progress; a crashed one is not. The cadence is the poll interval,
+  # so `make stuck-check` calls the poller STUCK after two intervals without a finished poll.
+  @doc false
+  def record_progress(:ok) do
+    BotArmyLibraryRuntime.Progress.touch(:poller, cadence_seconds: div(@check_interval_ms, 1000))
+  end
+
+  def record_progress(_error), do: :ok
 
   defp schedule_poll do
     Process.send_after(self(), :poll, @check_interval_ms)
