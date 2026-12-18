@@ -15,15 +15,16 @@ defmodule BotArmyRssPolling.Application do
 
   @impl true
   def start(_type, _args) do
-    children = []
-    |> maybe_add_feed_consumer()
-    |> maybe_add_dedup_filter()
-    |> maybe_add_poller()
-    |> maybe_add_health_publisher()
-    |> maybe_add_feed_store()
-    |> maybe_add_date_night_writer()
-    # Each step prepends, so the last one added starts first: Repo, then the feed store, then the poller.
-    |> maybe_add_repo()
+    children =
+      []
+      |> maybe_add_feed_consumer()
+      |> maybe_add_dedup_filter()
+      |> maybe_add_poller()
+      |> maybe_add_health_publisher()
+      |> maybe_add_feed_store()
+      |> maybe_add_date_night_writer()
+      # Each step prepends, so the last one added starts first: Repo, then the feed store, then the poller.
+      |> maybe_add_repo()
 
     opts = [strategy: :one_for_one, name: BotArmyRssPolling.Supervisor]
     Supervisor.start_link(children, opts)
@@ -52,7 +53,17 @@ defmodule BotArmyRssPolling.Application do
   end
 
   defp maybe_add_health_publisher(children) do
-    if @env == :test, do: children, else: [{BotArmyRssPolling.HealthPublisher, []} | children]
+    if @env == :test,
+      do: children,
+      else: [
+        {BotArmyLibraryRuntime.HealthPulsePublisher,
+         [
+           app_name: :bot_army_rss_polling,
+           service: "rss_polling",
+           health_signal: {BotArmyRssPolling.Poller, :health_signal, []}
+         ]}
+        | children
+      ]
   end
 
   defp maybe_add_poller(children) do

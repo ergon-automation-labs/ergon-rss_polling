@@ -36,6 +36,22 @@ defmodule BotArmyRssPolling.Poller do
     GenServer.start_link(__MODULE__, [], name: __MODULE__)
   end
 
+  @doc """
+  The `system.health` signal: `degraded` when the last poll ended in an error, `nominal` otherwise.
+
+  A poller that is not up yet (the pulse starts before the first poll) is `nominal`, not
+  `degraded`: the shared pulse reads an exit from this function as a check that could not run.
+  """
+  def health_signal(server \\ __MODULE__) do
+    case progress(server) do
+      %{last_error: nil} -> "nominal"
+      %{last_error: _} -> "degraded"
+      _ -> "nominal"
+    end
+  catch
+    :exit, _ -> "nominal"
+  end
+
   @doc "When the last poll started and finished, and whether one is running now."
   def progress(server \\ __MODULE__), do: GenServer.call(server, :progress)
 
@@ -167,7 +183,10 @@ defmodule BotArmyRssPolling.Poller do
   defp fetch_feed(feed), do: {:invalid, feed}
 
   # Returns how many items this feed spent from the poll's scoring budget.
-  defp score_feed({:ok, %{"url" => url, "company_name" => company_name, "tags" => tags}, new_items}, budget) do
+  defp score_feed(
+         {:ok, %{"url" => url, "company_name" => company_name, "tags" => tags}, new_items},
+         budget
+       ) do
     if is_job_listing?(tags) do
       Enum.each(new_items, fn item -> DedupFilter.mark_seen(item["guid"]) end)
       Enum.each(new_items, fn item -> Publisher.publish_listing(item, company_name, tags) end)
